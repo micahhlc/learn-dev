@@ -1,0 +1,915 @@
+< !DOCTYPE html>
+    <html lang="en" class="dark">
+
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>JS Event Loop ↔ Swift Concurrency Visualizer</title>
+        <script src="https://cdn.tailwindcss.com"></script>
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link
+            href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+            rel="stylesheet">
+        <script>
+            tailwind.config = {
+                darkMode: 'class',
+                theme: {
+                    extend: {
+                        fontFamily: {
+                            sans: ['Inter', 'sans-serif'],
+                            mono: ['JetBrains Mono', 'monospace'],
+                        },
+                        colors: {
+                            js: {
+                                DEFAULT: '#F7DF1E',
+                                dim: 'rgba(247, 223, 30, 0.14)',
+                                border: 'rgba(247, 223, 30, 0.35)',
+                            },
+                            swift: {
+                                DEFAULT: '#F05138',
+                                dim: 'rgba(240, 81, 56, 0.14)',
+                                border: 'rgba(240, 81, 56, 0.35)',
+                            }
+                        }
+                    }
+                }
+            }
+        </script>
+        <style>
+            /* Custom subtle scrollbar */
+            ::-webkit-scrollbar {
+                width: 6px;
+                height: 6px;
+            }
+
+            ::-webkit-scrollbar-track {
+                background: #0f172a;
+            }
+
+            ::-webkit-scrollbar-thumb {
+                background: #334155;
+                border-radius: 9999px;
+            }
+
+            ::-webkit-scrollbar-thumb:hover {
+                background: #475569;
+            }
+
+            /* Smooth token animations */
+            .task-chip {
+                animation: popIn 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+                transition: all 0.25s ease;
+            }
+
+            @keyframes popIn {
+                0 % {
+                    opacity: 0;
+                    transform: scale(0.92) translateY(4px);
+                }
+
+                100% {
+                    opacity: 1;
+                    transform: scale(1) translateY(0);
+                }
+            }
+
+            /* Spinning Event Loop indicator */
+            @keyframes spinSlow {
+                from {
+                    transform: rotate(0deg);
+                }
+
+                to {
+                    transform: rotate(360deg);
+                }
+            }
+
+            .spin-active {
+                animation: spinSlow 2.4s linear infinite;
+            }
+
+            .spin-paused {
+                animation - play - state: paused;
+            }
+
+            /* Code line highlight */
+            .code-line {
+                transition: background-color 0.2s ease, border-color 0.2s ease;
+                border-left: 2px solid transparent;
+            }
+
+            .code-line-js-active {
+                background - color: rgba(247, 223, 30, 0.16);
+                border-left-color: #F7DF1E;
+            }
+
+            .code-line-swift-active {
+                background - color: rgba(240, 81, 56, 0.18);
+                border-left-color: #F05138;
+            }
+        </style>
+    </head>
+
+    <body
+        class="bg-slate-950 text-slate-100 font-sans antialiased min-h-screen flex flex-col selection:bg-swift/30 selection:text-white">
+
+        <!-- Header -->
+        <header class="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur-md sticky top-0 z-30">
+            <div
+                class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="flex -space-x-2">
+                        <span
+                            class="w-8 h-8 rounded-lg bg-js text-slate-950 font-mono font-bold text-xs flex items-center justify-center shadow-lg shadow-js/10 ring-2 ring-slate-950">JS</span>
+                        <span
+                            class="w-8 h-8 rounded-lg bg-swift text-white font-mono font-bold text-xs flex items-center justify-center shadow-lg shadow-swift/10 ring-2 ring-slate-950">SW</span>
+                    </div>
+                    <div>
+                        <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
+                            Event Loop <span class="text-slate-500 font-normal">vs.</span> Swift Concurrency
+                        </h1>
+                        <p class="text-xs text-slate-400">Interactive mental model for JS / Vue devs learning Swift
+                            &amp; SwiftUI</p>
+                    </div>
+                </div>
+
+                <!-- View Mode Toggle -->
+                <div
+                    class="flex items-center gap-2 bg-slate-950 p-1 rounded-xl border border-slate-800 self-start md:self-auto">
+                    <button id="tab-sim" onclick="switchView('simulator')"
+                        class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all bg-slate-800 text-white shadow-sm">
+                        Simulator
+                    </button>
+                    <button id="tab-cheat" onclick="switchView('cheatsheet')"
+                        class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-white">
+                        Cheat Sheet
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Container -->
+        <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 flex flex-col gap-5">
+
+            <!-- SIMULATOR VIEW -->
+            <div id="view-simulator" class="flex flex-col gap-5">
+
+                <!-- Scenario Selector Bar -->
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button data-scenario="fetch" onclick="loadScenario('fetch')"
+                            class="scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all bg-slate-800/90 border-slate-600 text-white shadow-sm">
+                            1. Async Fetch &amp; UI Update
+                        </button>
+                        <button data-scenario="timer" onclick="loadScenario('timer')"
+                            class="scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700">
+                            2. Delayed Timer &amp; Ordering
+                        </button>
+                        <button data-scenario="cpu" onclick="loadScenario('cpu')"
+                            class="scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700">
+                            3. Heavy CPU Work (UI Freeze)
+                        </button>
+                    </div>
+
+                    <!-- Step Counter Pill -->
+                    <div
+                        class="flex items-center gap-2 text-xs font-mono text-slate-400 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg self-start sm:self-auto">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" id="status-dot"></span>
+                        <span>Step <strong class="text-white" id="step-current">0</strong> / <span
+                                id="step-total">0</span></span>
+                    </div>
+                </div>
+
+                <!-- Side-by-Side Split Simulator -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+
+                    <!-- LEFT PANEL: JAVASCRIPT EVENT LOOP -->
+                    <section
+                        class="rounded-2xl bg-slate-900/70 border border-js-border/60 shadow-xl overflow-hidden flex flex-col">
+                        <!-- Panel Header -->
+                        <div
+                            class="px-4 py-3 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2.5">
+                                <span class="w-2.5 h-2.5 rounded-full bg-js shadow-[0_0_8px_#F7DF1E]"></span>
+                                <div>
+                                    <h2 class="text-sm font-bold text-white leading-tight">JavaScript Event Loop</h2>
+                                    <p class="text-[11px] text-slate-400">Single-Threaded • Browser / Node Runtime</p>
+                                </div>
+                            </div>
+
+                            <!-- UI Heartbeat / FPS Monitor -->
+                            <div class="flex items-center gap-2 bg-slate-950/80 border border-slate-800 px-2.5 py-1 rounded-lg"
+                                title="UI Main Thread Responsiveness">
+                                <div id="js-heartbeat-dot"
+                                    class="w-2.5 h-2.5 rounded-full bg-emerald-400 transition-colors"></div>
+                                <span id="js-fps-label" class="text-[11px] font-mono text-emerald-400">60 FPS</span>
+                            </div>
+                        </div>
+
+                        <!-- Runtime Grid -->
+                        <div class="p-4 flex flex-col gap-3 flex-1">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <!-- Call Stack -->
+                                <div
+                                    class="rounded-xl bg-slate-950/80 border border-slate-800 p-3 flex flex-col min-h-[145px]">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <span class="text-[11px] font-semibold uppercase tracking-wider text-js">Call
+                                            Stack (LIFO)</span>
+                                        <span class="text-[10px] font-mono text-slate-500">1 thread</span>
+                                    </div>
+                                    <div id="js-stack" class="flex flex-col-reverse gap-1.5 flex-1 justify-start">
+                                        <!-- Dynamic chips -->
+                                    </div>
+                                </div>
+
+                                <!-- Web APIs -->
+                                <div
+                                    class="rounded-xl bg-slate-950/80 border border-slate-800 p-3 flex flex-col min-h-[145px]">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <span
+                                            class="text-[11px] font-semibold uppercase tracking-wider text-sky-400">Web
+                                            APIs / Browser</span>
+                                        <span class="text-[10px] font-mono text-slate-500">off-stack</span>
+                                    </div>
+                                    <div id="js-webapis" class="flex flex-col gap-1.5 flex-1">
+                                        <!-- Dynamic chips -->
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Queues + Event Loop Spinner -->
+                            <div class="rounded-xl bg-slate-950/80 border border-slate-800 p-3 flex flex-col gap-2.5">
+                                <div class="flex items-center justify-between">
+                                    <div class="flex items-center gap-2">
+                                        <svg id="js-loop-icon" class="w-4 h-4 text-js spin-active" viewBox="0 0 24 24"
+                                            fill="none" stroke="currentColor" stroke-width="2.2">
+                                            <path d="M21 12a9 9 0 1 1-2.64-6.36" stroke-linecap="round" />
+                                            <path d="M21 3v6h-6" stroke-linecap="round" stroke-linejoin="round" />
+                                        </svg>
+                                        <span
+                                            class="text-[11px] font-semibold uppercase tracking-wider text-slate-300">Event
+                                            Loop Tick</span>
+                                    </div>
+                                    <span id="js-loop-status"
+                                        class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-800">idle</span>
+                                </div>
+
+                                <!-- Microtask Queue -->
+                                <div class="bg-slate-900/70 rounded-lg p-2 border border-slate-800/80">
+                                    <div
+                                        class="text-[10px] font-semibold uppercase tracking-wider text-amber-300 mb-1.5 flex justify-between">
+                                        <span>Microtask Queue (Promises)</span>
+                                        <span class="text-slate-500 font-normal">High priority</span>
+                                    </div>
+                                    <div id="js-micro" class="flex flex-wrap gap-1.5 min-h-[26px]"></div>
+                                </div>
+
+                                <!-- Macrotask Queue -->
+                                <div class="bg-slate-900/70 rounded-lg p-2 border border-slate-800/80">
+                                    <div
+                                        class="text-[10px] font-semibold uppercase tracking-wider text-purple-300 mb-1.5 flex justify-between">
+                                        <span>Macrotask Queue (setTimeout)</span>
+                                        <span class="text-slate-500 font-normal">Next turn</span>
+                                    </div>
+                                    <div id="js-macro" class="flex flex-wrap gap-1.5 min-h-[26px]"></div>
+                                </div>
+                            </div>
+
+                            <!-- JS Code Snippet Viewer -->
+                            <div class="rounded-xl bg-slate-950 border border-slate-800 overflow-hidden mt-auto">
+                                <div
+                                    class="px-3 py-1.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-[11px] font-mono text-slate-400">
+                                    <span>script.js</span>
+                                    <span class="text-js/80">JavaScript</span>
+                                </div>
+                                <pre id="js-code"
+                                    class="p-2.5 text-[11.5px] font-mono leading-relaxed overflow-x-auto text-slate-300"></pre>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- RIGHT PANEL: SWIFT CONCURRENCY & RUNLOOP -->
+                    <section
+                        class="rounded-2xl bg-slate-900/70 border border-swift-border/60 shadow-xl overflow-hidden flex flex-col">
+                        <!-- Panel Header -->
+                        <div
+                            class="px-4 py-3 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2.5">
+                                <span class="w-2.5 h-2.5 rounded-full bg-swift shadow-[0_0_8px_#F05138]"></span>
+                                <div>
+                                    <h2 class="text-sm font-bold text-white leading-tight">Swift Concurrency &amp;
+                                        RunLoop</h2>
+                                    <p class="text-[11px] text-slate-400">@MainActor • Cooperative Thread Pool</p>
+                                </div>
+                            </div>
+
+                            <!-- UI Heartbeat / FPS Monitor -->
+                            <div class="flex items-center gap-2 bg-slate-950/80 border border-slate-800 px-2.5 py-1 rounded-lg"
+                                title="SwiftUI MainActor Responsiveness">
+                                <div id="swift-heartbeat-dot"
+                                    class="w-2.5 h-2.5 rounded-full bg-emerald-400 transition-colors"></div>
+                                <span id="swift-fps-label" class="text-[11px] font-mono text-emerald-400">60 FPS</span>
+                            </div>
+                        </div>
+
+                        <!-- Runtime Grid -->
+                        <div class="p-4 flex flex-col gap-3 flex-1">
+                            <!-- Main Thread / @MainActor -->
+                            <div
+                                class="rounded-xl bg-slate-950/80 border border-swift/30 p-3 flex flex-col min-h-[108px]">
+                                <div class="flex items-center justify-between mb-2">
+                                    <span class="text-[11px] font-semibold uppercase tracking-wider text-swift">Main
+                                        Thread / @MainActor RunLoop</span>
+                                    <span class="text-[10px] font-mono text-slate-400">UI Updates</span>
+                                </div>
+                                <div id="swift-main" class="flex flex-col gap-1.5 flex-1">
+                                    <!-- Dynamic chips -->
+                                </div>
+                            </div>
+
+                            <!-- Cooperative Thread Pool (3 Worker Threads) -->
+                            <div class="rounded-xl bg-slate-950/80 border border-slate-800 p-3 flex flex-col gap-2">
+                                <div class="flex items-center justify-between">
+                                    <span
+                                        class="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">Cooperative
+                                        Thread Pool</span>
+                                    <span class="text-[10px] font-mono text-slate-500">Parallel CPU workers</span>
+                                </div>
+                                <div class="grid grid-cols-3 gap-2">
+                                    <div
+                                        class="bg-slate-900/80 border border-slate-800 rounded-lg p-2 min-h-[64px] flex flex-col">
+                                        <span class="text-[10px] font-mono text-slate-500 mb-1">Worker #1</span>
+                                        <div id="swift-worker-0" class="flex flex-col gap-1 flex-1"></div>
+                                    </div>
+                                    <div
+                                        class="bg-slate-900/80 border border-slate-800 rounded-lg p-2 min-h-[64px] flex flex-col">
+                                        <span class="text-[10px] font-mono text-slate-500 mb-1">Worker #2</span>
+                                        <div id="swift-worker-1" class="flex flex-col gap-1 flex-1"></div>
+                                    </div>
+                                    <div
+                                        class="bg-slate-900/80 border border-slate-800 rounded-lg p-2 min-h-[64px] flex flex-col">
+                                        <span class="text-[10px] font-mono text-slate-500 mb-1">Worker #3</span>
+                                        <div id="swift-worker-2" class="flex flex-col gap-1 flex-1"></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Suspended Continuations / Pending Tasks -->
+                            <div
+                                class="rounded-xl bg-slate-950/80 border border-slate-800 p-3 flex flex-col gap-1.5 min-h-[68px]">
+                                <div class="flex items-center justify-between">
+                                    <span
+                                        class="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">Suspended
+                                        Tasks / Continuations</span>
+                                    <span class="text-[10px] font-mono text-slate-500">await yields thread</span>
+                                </div>
+                                <div id="swift-suspended" class="flex flex-wrap gap-1.5 min-h-[26px]"></div>
+                            </div>
+
+                            <!-- Swift Code Snippet Viewer -->
+                            <div class="rounded-xl bg-slate-950 border border-slate-800 overflow-hidden mt-auto">
+                                <div
+                                    class="px-3 py-1.5 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between text-[11px] font-mono text-slate-400">
+                                    <span>ViewModel.swift</span>
+                                    <span class="text-swift/90">Swift 6</span>
+                                </div>
+                                <pre id="swift-code"
+                                    class="p-2.5 text-[11.5px] font-mono leading-relaxed overflow-x-auto text-slate-300"></pre>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+
+                <!-- Synchronized Playback & Narration Bar -->
+                <div class="rounded-2xl bg-slate-900/90 border border-slate-800 p-4 shadow-xl flex flex-col gap-3">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <!-- Controls -->
+                        <div class="flex items-center gap-2">
+                            <button onclick="resetSim()"
+                                class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
+                                title="Reset">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2">
+                                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                                    <path d="M3 3v5h5" />
+                                </svg>
+                            </button>
+                            <button onclick="stepBack()"
+                                class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors">
+                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2.5">
+                                    <path d="m15 18-6-6 6-6" />
+                                </svg>
+                                Back
+                            </button>
+                            <button id="btn-play" onclick="togglePlay()"
+                                class="px-4 py-2 rounded-xl bg-swift hover:bg-orange-500 text-white text-xs font-bold flex items-center gap-1.5 transition-colors shadow-md shadow-swift/20">
+                                <svg id="play-icon" class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+                                    <path d="M8 5v14l11-7z" />
+                                </svg>
+                                <span id="play-label">Play</span>
+                            </button>
+                            <button onclick="stepForward()"
+                                class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors">
+                                Next
+                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                    stroke-width="2.5">
+                                    <path d="m9 18 6-6-6-6" />
+                                </svg>
+                            </button>
+                        </div>
+
+                        <!-- Speed Toggle -->
+                        <div class="flex items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                            <span class="text-[11px] text-slate-500 px-2 font-medium">Speed</span>
+                            <button id="speed-1x" onclick="setSpeed(1)"
+                                class="px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-slate-800 text-white">1x</button>
+                            <button id="speed-2x" onclick="setSpeed(2)"
+                                class="px-2.5 py-1 rounded-lg text-xs font-mono font-semibold text-slate-400 hover:text-white">2x</button>
+                        </div>
+                    </div>
+
+                    <!-- Narration Box -->
+                    <div
+                        class="rounded-xl bg-slate-950/90 border border-slate-800/90 p-3.5 flex flex-col sm:flex-row sm:items-start gap-3">
+                        <div class="shrink-0 w-7 h-7 rounded-lg bg-slate-800 flex items-center justify-center text-sm"
+                            id="narration-icon">💡</div>
+                        <div class="flex-1 min-w-0">
+                            <div class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-0.5"
+                                id="narration-title">Ready to Start</div>
+                            <p class="text-sm text-slate-200 leading-relaxed" id="narration-text">
+                                Click <strong>Play</strong> or <strong>Next</strong> to step through how JavaScript's
+                                single-threaded Event Loop compares to Swift's multi-threaded Cooperative Concurrency
+                                model.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- CHEAT SHEET VIEW -->
+            <div id="view-cheatsheet" class="hidden flex-col gap-5">
+                <div class="rounded-2xl bg-slate-900/80 border border-slate-800 overflow-hidden shadow-xl">
+                    <div class="px-6 py-4 border-b border-slate-800 bg-slate-900">
+                        <h2 class="text-lg font-bold text-white">Mental Model Cheat Sheet: JS Event Loop ↔ Swift
+                            Concurrency</h2>
+                        <p class="text-xs text-slate-400 mt-0.5">A quick translation table for JavaScript &amp; Vue
+                            developers transitioning to Swift &amp; SwiftUI.</p>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-sm">
+                            <thead>
+                                <tr
+                                    class="bg-slate-950/80 text-[11px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
+                                    <th class="py-3.5 px-5 font-semibold">Concept</th>
+                                    <th class="py-3.5 px-5 font-semibold text-js">JavaScript (Browser / Node)</th>
+                                    <th class="py-3.5 px-5 font-semibold text-swift">Swift (iOS / SwiftUI)</th>
+                                    <th class="py-3.5 px-5 font-semibold">Key Takeaway</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-800/80">
+                                <tr class="hover:bg-slate-800/30 transition-colors">
+                                    <td class="py-3.5 px-5 font-medium text-white">Execution Model</td>
+                                    <td class="py-3.5 px-5 font-mono text-xs text-slate-300">Single-Threaded Event Loop
+                                    </td>
+                                    <td class="py-3.5 px-5 font-mono text-xs text-slate-300">Cooperative Thread Pool
+                                    </td>
+                                    <td class="py-3.5 px-5 text-slate-400 text-xs">JS runs 1 piece of JS at a time.
+                                        Swift runs multiple tasks truly in parallel across CPU cores.</td>
+                                </tr>
+                                <tr class="hover:bg-slate-800/30 transition-colors">
+                                    <td class="py-3.5 px-5 font-medium text-white">UI Thread</td>
+                                    <td class="py-3.5 px-5 font-mono text-xs text-slate-300">Main Thread (DOM + JS)</td>
+                                    <td class="py-3.5 px-5 font-mono text-xs text-slate-300">@MainActor / Main RunLoop
+                                    </td>
+                                    <td class="py-3.5 px-5 text-slate-400 text-xs">In SwiftUI, UI state mutations must
+                                        happen on <code class="text-swift">@MainActor</code>, just like DOM updates live
+                                        on JS's main thread.</td>
+                                </tr>
+                                <tr class="hover:bg-slate-800/30 transition-colors">
+                                    <td class="py-3.5 px-5 font-medium text-white">Async Primitive</td>
+                                    <td class="py-3.5 px-5 font-mono text-xs text-slate-300">Promise / async-await</td>
+                                    <td class="py-3.5 px-5 font-mono text-xs text-slate-300">Task / async-await</td>
+                                    <td class="py-3.5 px-5 text-slate-400 text-xs">Both use <code
+                                            class="text-white">await</code> as a suspension point that yields control
+                                        instead of blocking the thread.</td>
+                                </tr>
+                                <tr class="hover:bg-slate-800/30 transition-colors">
+                                    <td class="py-3.5 px-5 font-medium text-white">Scheduling Queues</td>
+                                    <td class="py-3.5 px-5 font-mono text-xs text-slate-300">Microtask &amp; Macrotask
+                                        Queues</td>
+                                    <td class="py-3.5 px-5 font-mono text-xs text-slate-300">Priority-based Executor
+                                        Queue</td>
+                                    <td class="py-3.5 px-5 text-slate-400 text-xs">JS drains all Promises before the
+                                        next <code class="text-js">setTimeout</code>. Swift schedules tasks by priority
+                                        (<code class="text-white">.userInitiated</code>, <code
+                                            class="text-white">.background</code>).</td>
+                                </tr>
+                                <tr class="hover:bg-slate-800/30 transition-colors">
+                                    <td class="py-3.5 px-5 font-medium text-white">Heavy CPU Offload</td>
+                                    <td class="py-3.5 px-5 font-mono text-xs text-slate-300">Web Worker (postMessage)
+                                    </td>
+                                    <td class="py-3.5 px-5 font-mono text-xs text-slate-300">Task.detached / nonisolated
+                                        async</td>
+                                    <td class="py-3.5 px-5 text-slate-400 text-xs">No manual serialization needed in
+                                        Swift—just move work off <code class="text-swift">@MainActor</code> and Swift
+                                        compiles safety checks for you.</td>
+                                </tr>
+                                <tr class="hover:bg-slate-800/30 transition-colors">
+                                    <td class="py-3.5 px-5 font-medium text-white">State Race Protection</td>
+                                    <td class="py-3.5 px-5 font-mono text-xs text-slate-300">Implicit (single-threaded)
+                                    </td>
+                                    <td class="py-3.5 px-5 font-mono text-xs text-slate-300">actor / Sendable</td>
+                                    <td class="py-3.5 px-5 text-slate-400 text-xs">Because Swift has true parallelism,
+                                        <code class="text-swift">actor</code> isolates mutable state so two threads
+                                        can't corrupt it simultaneously.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+
+        <script>
+            // --- SCENARIO DATA ---
+            const scenarios = {
+                fetch: {
+                    jsCode: [
+                        `console.log("1. Start");`,
+                        `fetch("/api/fruits")`,
+                        `  .then(res => res.json())`,
+                        `  .then(data => {`,
+                        `    updateUI(data);`,
+                        `  });`,
+                        `console.log("2. End");`
+                    ],
+                    swiftCode: [
+                        `print("1. Start")`,
+                        `Task {`,
+                        `  let data = try await`,
+                        `    URLSession.shared.data(from: url)`,
+                        `  await MainActor.run {`,
+                        `    self.fruits = decode(data)`,
+                        `  }`,
+                        `}`,
+                        `print("2. End")`
+                    ],
+                    steps: [
+                        {
+                            title: "Initial Synchronous Execution",
+                            icon: "▶️",
+                            text: "Both runtimes start on their main thread. JS runs line 1 on the Call Stack; Swift prints on @MainActor.",
+                            js: { line: 0, stack: ["main()", 'log("1. Start")'], webapis: [], micro: [], macro: [], loop: "running", fps: 60, freeze: false },
+                            swift: { line: 0, main: ['print("1. Start")'], workers: [[], [], []], suspended: [], fps: 60, freeze: false }
+                        },
+                        {
+                            title: "Kick Off Async Network Request",
+                            icon: "🌐",
+                            text: "JS hands fetch() off to the Browser Web APIs. Swift spawns a Task and suspends at `await` — yielding the Main Thread immediately!",
+                            js: { line: 1, stack: ["main()", "fetch()"], webapis: ["GET /api/fruits (pending)"], micro: [], macro: [], loop: "waiting", fps: 60, freeze: false },
+                            swift: { line: 2, main: ["Task {... } created"], workers: [["URLSession.data()"], [], []], suspended: ["Task continuation (await)"], fps: 60, freeze: false }
+                        },
+                        {
+                            title: "Main Thread Stays Unblocked",
+                            icon: "⚡",
+                            text: "Neither runtime waits! JS finishes the synchronous script and logs '2. End'. Swift also logs '2. End' on @MainActor while Worker #1 handles the network call.",
+                            js: { line: 6, stack: ['log("2. End")'], webapis: ["GET /api/fruits (pending)"], micro: [], macro: [], loop: "idle", fps: 60, freeze: false },
+                            swift: { line: 8, main: ['print("2. End")'], workers: [["URLSession.data()"], [], []], suspended: ["Task continuation (await)"], fps: 60, freeze: false }
+                        },
+                        {
+                            title: "Network Response Arrives",
+                            icon: "📦",
+                            text: "JS pushes the `.then()` callback into the high-priority Microtask Queue. Swift wakes up the suspended continuation on a cooperative worker thread.",
+                            js: { line: 2, stack: [], webapis: [], micro: ["Promise.then(updateUI)"], macro: [], loop: "draining microtask", fps: 60, freeze: false },
+                            swift: { line: 3, main: [], workers: [["decode(data) on pool"], [], []], suspended: [], fps: 60, freeze: false }
+                        },
+                        {
+                            title: "UI Update on Main Thread / @MainActor",
+                            icon: "🎨",
+                            text: "JS's Event Loop moves the Microtask onto the Call Stack to update the DOM. Swift explicitly hops back to `@MainActor` so SwiftUI safely re-renders the UI.",
+                            js: { line: 4, stack: ["updateUI(data)"], webapis: [], micro: [], macro: [], loop: "tick complete", fps: 60, freeze: false },
+                            swift: { line: 5, main: ["@MainActor: self.fruits = ..."], workers: [[], [], []], suspended: [], fps: 60, freeze: false }
+                        }
+                    ]
+                },
+
+                timer: {
+                    jsCode: [
+                        `console.log("1. Sync");`,
+                        `setTimeout(() => {`,
+                        `  console.log("4. Timeout");`,
+                        `}, 0);`,
+                        `Promise.resolve().then(() => {`,
+                        `  console.log("3. Promise");`,
+                        `});`,
+                        `console.log("2. Sync End");`
+                    ],
+                    swiftCode: [
+                        `print("1. Sync")`,
+                        `Task(priority: .background) {`,
+                        `  try? await Task.sleep(for: .zero)`,
+                        `  print("4. Background Task")`,
+                        `}`,
+                        `Task(priority: .userInitiated) {`,
+                        `  print("3. High Priority")`,
+                        `}`,
+                        `print("2. Sync End")`
+                    ],
+                    steps: [
+                        {
+                            title: "Synchronous Code Runs First",
+                            icon: "1️⃣",
+                            text: "JS pushes `log('1. Sync')` onto the Call Stack. Swift prints on the Main Thread.",
+                            js: { line: 0, stack: ['log("1. Sync")'], webapis: [], micro: [], macro: [], loop: "running", fps: 60, freeze: false },
+                            swift: { line: 0, main: ['print("1. Sync")'], workers: [[], [], []], suspended: [], fps: 60, freeze: false }
+                        },
+                        {
+                            title: "Schedule Timer vs Background Task",
+                            icon: "⏱️",
+                            text: "JS `setTimeout(0)` goes to Web APIs and queues a Macrotask. Swift creates a `.background` priority Task and suspends at `Task.sleep`.",
+                            js: { line: 1, stack: ["setTimeout(0)"], webapis: ["Timer 0ms"], micro: [], macro: ["timeout cb"], loop: "waiting", fps: 60, freeze: false },
+                            swift: { line: 2, main: [], workers: [], suspended: ["Task.sleep (.background)"], fps: 60, freeze: false }
+                        },
+                        {
+                            title: "Schedule Promise vs High Priority Task",
+                            icon: "🔥",
+                            text: "JS pushes the resolved Promise into the Microtask Queue. Swift schedules a `.userInitiated` Task directly onto the Cooperative Pool.",
+                            js: { line: 4, stack: ["Promise.resolve()"], webapis: [], micro: ["promise cb"], macro: ["timeout cb"], loop: "waiting", fps: 60, freeze: false },
+                            swift: { line: 5, main: [], workers: [["print('3. High Priority')"], [], []], suspended: ["Task.sleep (.background)"], fps: 60, freeze: false }
+                        },
+                        {
+                            title: "Finish Sync Execution",
+                            icon: "2️⃣",
+                            text: "JS prints '2. Sync End'. Only AFTER the Call Stack is empty will the Event Loop check queues.",
+                            js: { line: 7, stack: ['log("2. Sync End")'], webapis: [], micro: ["promise cb"], macro: ["timeout cb"], loop: "stack busy", fps: 60, freeze: false },
+                            swift: { line: 8, main: ['print("2. Sync End")'], workers: [["print('3. High Priority')"], [], []], suspended: ["Task.sleep (.background)"], fps: 60, freeze: false }
+                        },
+                        {
+                            title: "Microtask Wins / High Priority First",
+                            icon: "🏆",
+                            text: "JS drains the entire Microtask Queue (`3. Promise`) BEFORE touching the Macrotask Queue (`4. Timeout`). Swift's executor runs `.userInitiated` before `.background`.",
+                            js: { line: 5, stack: ['log("3. Promise")'], webapis: [], micro: [], macro: ["timeout cb"], loop: "draining microtask", fps: 60, freeze: false },
+                            swift: { line: 6, main: [], workers: [["High Priority done"], ["wake background task"], []], suspended: [], fps: 60, freeze: false }
+                        },
+                        {
+                            title: "Next Turn: Macrotask / Background Runs",
+                            icon: "✅",
+                            text: "JS finally pulls `timeout cb` from the Macrotask Queue. Swift finishes the `.background` Task on Worker #2.",
+                            js: { line: 2, stack: ['log("4. Timeout")'], webapis: [], micro: [], macro: [], loop: "tick complete", fps: 60, freeze: false },
+                            swift: { line: 3, main: [], workers: [[], ['print("4. Background")'], []], suspended: [], fps: 60, freeze: false }
+                        }
+                    ]
+                },
+
+                cpu: {
+                    jsCode: [
+                        `// Heavy sync loop on Main Thread`,
+                        `button.onclick = () => {`,
+                        `  let sum = 0;`,
+                        `  for (let i = 0; i < 1e9; i++) {`,
+                        `    sum += i; // BLOCKS UI!`,
+                        `  }`,
+                        `  updateUI(sum);`,
+                        `};`
+                    ],
+                    swiftCode: [
+                        `// Offloaded off @MainActor`,
+                        `Button("Compute") {`,
+                        `  Task.detached(priority: .userInitiated) {`,
+                        `    let sum = heavyMath() // Worker`,
+                        `    await MainActor.run {`,
+                        `      self.result = sum`,
+                        `    }`,
+                        `  }`,
+                        `}`
+                    ],
+                    steps: [
+                        {
+                            title: "User Taps Button",
+                            icon: "👆",
+                            text: "Both UIs are smooth at 60 FPS. The user triggers an expensive computation.",
+                            js: { line: 1, stack: ["onclick()"], webapis: [], micro: [], macro: [], loop: "running", fps: 60, freeze: false },
+                            swift: { line: 1, main: ["Button action tapped"], workers: [[], [], []], suspended: [], fps: 60, freeze: false }
+                        },
+                        {
+                            title: "JS Blocks! Swift Offloads!",
+                            icon: "🧊",
+                            text: "JS runs the huge `for` loop on its single Main Thread — FPS drops to 0 and animations freeze! Swift uses `Task.detached` to run `heavyMath()` on Worker #2 while @MainActor stays silky smooth at 60 FPS.",
+                            js: { line: 4, stack: ["onclick()", "for (1e9) BLOCKING"], webapis: [], micro: [], macro: ["UI Paint (STUCK)"], loop: "BLOCKED", fps: 0, freeze: true },
+                            swift: { line: 3, main: ["RunLoop free (60 FPS UI)"], workers: [[], ["heavyMath() computing..."], []], suspended: [], fps: 60, freeze: false }
+                        },
+                        {
+                            title: "Computation Completes",
+                            icon: "🏁",
+                            text: "JS finally finishes the loop and unblocks the Event Loop. Swift's worker finishes and hops back to @MainActor to update the result.",
+                            js: { line: 6, stack: ["updateUI(sum)"], webapis: [], micro: [], macro: [], loop: "recovered", fps: 60, freeze: false },
+                            swift: { line: 5, main: ["@MainActor: self.result = sum"], workers: [[], [], []], suspended: [], fps: 60, freeze: false }
+                        }
+                    ]
+                }
+            };
+
+            // --- STATE ---
+            let currentScenarioKey = 'fetch';
+            let currentStepIndex = 0;
+            let isPlaying = false;
+            let playTimer = null;
+            let speed = 1;
+
+            // --- UI HELPERS ---
+            function switchView(view) {
+                const simView = document.getElementById('view-simulator');
+                const cheatView = document.getElementById('view-cheatsheet');
+                const tabSim = document.getElementById('tab-sim');
+                const tabCheat = document.getElementById('tab-cheat');
+
+                if (view === 'simulator') {
+                    simView.classList.remove('hidden');
+                    simView.classList.add('flex');
+                    cheatView.classList.add('hidden');
+                    cheatView.classList.remove('flex');
+                    tabSim.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all bg-slate-800 text-white shadow-sm';
+                    tabCheat.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-white';
+                } else {
+                    simView.classList.add('hidden');
+                    simView.classList.remove('flex');
+                    cheatView.classList.remove('hidden');
+                    cheatView.classList.add('flex');
+                    tabCheat.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all bg-slate-800 text-white shadow-sm';
+                    tabSim.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-white';
+                }
+            }
+
+            function createChip(text, colorClass) {
+                const div = document.createElement('div');
+                div.className = `task-chip text-[11px] font-mono px-2.5 py-1 rounded-md border truncate ${colorClass}`;
+                div.textContent = text;
+                return div;
+            }
+
+            function renderCode(containerId, lines, activeLine, activeClass) {
+                const el = document.getElementById(containerId);
+                el.innerHTML = '';
+                lines.forEach((line, idx) => {
+                    const div = document.createElement('div');
+                    div.className = `code-line px-2 py-0.5 rounded-sm whitespace-pre ${idx === activeLine ? activeClass + ' text-white font-semibold' : 'text-slate-400'}`;
+                    div.textContent = `${idx + 1}  ${line}`;
+                    el.appendChild(div);
+                });
+            }
+
+            function updateHeartbeat(dotId, labelId, fps, freeze) {
+                const dot = document.getElementById(dotId);
+                const label = document.getElementById(labelId);
+                if (freeze) {
+                    dot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
+                    label.className = 'text-[11px] font-mono text-rose-400 font-bold';
+                    label.textContent = '0 FPS (FROZEN)';
+                } else {
+                    dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse';
+                    label.className = 'text-[11px] font-mono text-emerald-400';
+                    label.textContent = `${fps} FPS`;
+                }
+            }
+
+            function renderStep() {
+                const scenario = scenarios[currentScenarioKey];
+                const step = scenario.steps[currentStepIndex];
+
+                // Step counters
+                document.getElementById('step-current').textContent = currentStepIndex + 1;
+                document.getElementById('step-total').textContent = scenario.steps.length;
+
+                // Narration
+                document.getElementById('narration-icon').textContent = step.icon;
+                document.getElementById('narration-title').textContent = step.title;
+                document.getElementById('narration-text').textContent = step.text;
+
+                // --- Render JS Panel ---
+                const jsStack = document.getElementById('js-stack');
+                const jsWeb = document.getElementById('js-webapis');
+                const jsMicro = document.getElementById('js-micro');
+                const jsMacro = document.getElementById('js-macro');
+                jsStack.innerHTML = ''; jsWeb.innerHTML = ''; jsMicro.innerHTML = ''; jsMacro.innerHTML = '';
+
+                step.js.stack.forEach(item => jsStack.appendChild(createChip(item, step.js.freeze ? 'bg-rose-500/20 border-rose-500/50 text-rose-200' : 'bg-js-dim border-js-border text-js')));
+                step.js.webapis.forEach(item => jsWeb.appendChild(createChip(item, 'bg-sky-500/15 border-sky-500/40 text-sky-300')));
+                step.js.micro.forEach(item => jsMicro.appendChild(createChip(item, 'bg-amber-500/15 border-amber-500/40 text-amber-200')));
+                step.js.macro.forEach(item => jsMacro.appendChild(createChip(item, 'bg-purple-500/15 border-purple-500/40 text-purple-200')));
+
+                const loopIcon = document.getElementById('js-loop-icon');
+                const loopStatus = document.getElementById('js-loop-status');
+                loopStatus.textContent = step.js.loop;
+                if (step.js.freeze) {
+                    loopIcon.classList.add('spin-paused');
+                    loopIcon.classList.remove('text-js');
+                    loopIcon.classList.add('text-rose-500');
+                    loopStatus.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40';
+                } else {
+                    loopIcon.classList.remove('spin-paused', 'text-rose-500');
+                    loopIcon.classList.add('text-js');
+                    loopStatus.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-800';
+                }
+                updateHeartbeat('js-heartbeat-dot', 'js-fps-label', step.js.fps, step.js.freeze);
+                renderCode('js-code', scenario.jsCode, step.js.line, 'code-line-js-active');
+
+                // --- Render Swift Panel ---
+                const swiftMain = document.getElementById('swift-main');
+                const swiftSusp = document.getElementById('swift-suspended');
+                swiftMain.innerHTML = ''; swiftSusp.innerHTML = '';
+
+                step.swift.main.forEach(item => swiftMain.appendChild(createChip(item, 'bg-swift-dim border-swift-border text-orange-200')));
+                step.swift.suspended.forEach(item => swiftSusp.appendChild(createChip(item, 'bg-cyan-500/15 border-cyan-500/40 text-cyan-200')));
+
+                for (let i = 0; i < 3; i++) {
+                    const w = document.getElementById(`swift-worker-${i}`);
+                    w.innerHTML = '';
+                    (step.swift.workers[i] || []).forEach(item => w.appendChild(createChip(item, 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200')));
+                }
+                updateHeartbeat('swift-heartbeat-dot', 'swift-fps-label', step.swift.fps, step.swift.freeze);
+                renderCode('swift-code', scenario.swiftCode, step.swift.line, 'code-line-swift-active');
+            }
+
+            // --- CONTROLS ---
+            function loadScenario(key) {
+                stopPlay();
+                currentScenarioKey = key;
+                currentStepIndex = 0;
+
+                document.querySelectorAll('.scenario-btn').forEach(btn => {
+                    if (btn.dataset.scenario === key) {
+                        btn.className = 'scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all bg-slate-800/90 border-slate-600 text-white shadow-sm';
+                    } else {
+                        btn.className = 'scenario-btn px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-all bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700';
+                    }
+                });
+
+                renderStep();
+            }
+
+            function stepForward() {
+                const total = scenarios[currentScenarioKey].steps.length;
+                if (currentStepIndex < total - 1) {
+                    currentStepIndex++;
+                    renderStep();
+                } else {
+                    stopPlay();
+                }
+            }
+
+            function stepBack() {
+                if (currentStepIndex > 0) {
+                    currentStepIndex--;
+                    renderStep();
+                }
+            }
+
+            function resetSim() {
+                stopPlay();
+                currentStepIndex = 0;
+                renderStep();
+            }
+
+            function togglePlay() {
+                if (isPlaying) {
+                    stopPlay();
+                } else {
+                    const total = scenarios[currentScenarioKey].steps.length;
+                    if (currentStepIndex >= total - 1) currentStepIndex = 0;
+                    isPlaying = true;
+                    document.getElementById('play-label').textContent = 'Pause';
+                    document.getElementById('play-icon').innerHTML = '<rect x="6" y="4" width="4" height="16" /><rect x="14" y="4" width="4" height="16" />';
+                    renderStep();
+                    playTimer = setInterval(stepForward, 2200 / speed);
+                }
+            }
+
+            function stopPlay() {
+                isPlaying = false;
+                clearInterval(playTimer);
+                document.getElementById('play-label').textContent = 'Play';
+                document.getElementById('play-icon').innerHTML = '<path d="M8 5v14l11-7z" />';
+            }
+
+            function setSpeed(mult) {
+                speed = mult;
+                document.getElementById('speed-1x').className = mult === 1 ? 'px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-slate-800 text-white' : 'px-2.5 py-1 rounded-lg text-xs font-mono font-semibold text-slate-400 hover:text-white';
+                document.getElementById('speed-2x').className = mult === 2 ? 'px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-slate-800 text-white' : 'px-2.5 py-1 rounded-lg text-xs font-mono font-semibold text-slate-400 hover:text-white';
+                if (isPlaying) {
+                    stopPlay();
+                    togglePlay();
+                }
+            }
+
+            // Initialize on load
+            window.onload = function () {
+                loadScenario('fetch');
+            };
+        </script>
+    </body>
+
+    </html>
